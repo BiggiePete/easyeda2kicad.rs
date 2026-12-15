@@ -5,6 +5,7 @@ use std::{path::Path, time::Instant};
 async fn main() {
     println!("Hello World!");
     let lcsc_ids = vec![
+        "C456018",
         "C22392644",
         "C324124",
         "C8952",
