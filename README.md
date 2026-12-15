@@ -1,3 +1,4 @@
+[![Crates.io](https://img.shields.io/crates/v/easyeda2kicad-rs.svg)](https://crates.io/crates/easyeda2kicad-rs)
 [![Rust](https://github.com/BiggiePete/easyeda2kicad.rs/actions/workflows/rust_test.yml/badge.svg)](https://github.com/BiggiePete/easyeda2kicad.rs/actions/workflows/rust_test.yml)
 
 
