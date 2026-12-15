@@ -109,6 +109,21 @@ pub struct KiSymbolRect {
 }
 
 #[derive(Debug)]
+pub struct KiSymbolPolyline {
+    pub points: Vec<(f32, f32)>,
+    pub stroke_width: f32,
+    pub filled: bool,
+}
+
+#[derive(Debug)]
+pub struct KiSymbolCircle {
+    pub center: (f32, f32),
+    pub radius: f32,
+    pub stroke_width: f32,
+    pub filled: bool,
+}
+
+#[derive(Debug)]
 pub struct KiSymbol {
     pub name: String,
     pub reference: String,
@@ -118,6 +133,23 @@ pub struct KiSymbol {
     pub is_extended: bool,
     pub pins: Vec<KiSymbolPin>,
     pub rectangles: Vec<KiSymbolRect>,
+    pub polylines: Vec<KiSymbolPolyline>,
+    pub circles: Vec<KiSymbolCircle>,
+}
+
+fn format_mm(value: f32) -> String {
+    let rounded = (value * 10000.0).round() / 10000.0;
+    if rounded == 0.0 {
+        return "0".to_string();
+    }
+    let mut text = format!("{:.4}", rounded);
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    text
 }
 
 impl KiSymbol {
@@ -151,6 +183,35 @@ impl KiSymbol {
         for rect in &self.rectangles {
             writeln!(&mut out, "    (rectangle (start {} {}) (end {} {}) (stroke (width 0.254) (type default) (color 0 0 0 0)) (fill (type background)))",
                 rect.start.0, rect.start.1, rect.end.0, rect.end.1).unwrap();
+        }
+
+        for polyline in &self.polylines {
+            let points: Vec<String> = polyline
+                .points
+                .iter()
+                .map(|(x, y)| format!("(xy {} {})", format_mm(*x), format_mm(*y)))
+                .collect();
+            writeln!(
+                &mut out,
+                "    (polyline (pts {}) (stroke (width {}) (type default) (color 0 0 0 0)) (fill (type {})))",
+                points.join(" "),
+                format_mm(polyline.stroke_width),
+                if polyline.filled { "background" } else { "none" }
+            )
+            .unwrap();
+        }
+
+        for circle in &self.circles {
+            writeln!(
+                &mut out,
+                "    (circle (center {} {}) (radius {}) (stroke (width {}) (type default) (color 0 0 0 0)) (fill (type {})))",
+                format_mm(circle.center.0),
+                format_mm(circle.center.1),
+                format_mm(circle.radius),
+                format_mm(circle.stroke_width),
+                if circle.filled { "background" } else { "none" }
+            )
+            .unwrap();
         }
 
         for pin in &self.pins {

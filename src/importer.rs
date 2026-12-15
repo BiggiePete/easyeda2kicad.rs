@@ -35,6 +35,8 @@ pub fn import_symbol(data: &Value) -> Result<EeSymbol> {
 
     let mut pins = Vec::new();
     let mut rectangles = Vec::new();
+    let mut polylines = Vec::new();
+    let mut circles = Vec::new();
 
     let shapes = data_str["shape"]
         .as_array()
@@ -67,7 +69,6 @@ pub fn import_symbol(data: &Value) -> Result<EeSymbol> {
                 }
             }
         } else {
-            // Handle other shapes like rectangles
             let fields = parse_raw_line(shape_str);
             if fields.is_empty() {
                 continue;
@@ -84,7 +85,52 @@ pub fn import_symbol(data: &Value) -> Result<EeSymbol> {
                         });
                     }
                 }
-                _ => { /* Ignore polylines, circles etc for now */ }
+                "PL" | "PG" => {
+                    // Format: PL/PG~points~stroke_color~stroke_width~stroke_style~fill_color~id~locked
+                    if fields.len() > 5 {
+                        let points = parse_points(fields[1]);
+                        if points.len() >= 2 {
+                            let closed = fields[0] == "PG";
+                            let filled = is_filled(fields[5]);
+                            polylines.push(EeSymbolPolyline {
+                                points,
+                                stroke_width: fields[3].parse().unwrap_or(1.0),
+                                filled,
+                                closed,
+                            });
+                        }
+                    }
+                }
+                "PT" => {
+                    // Format: PT~svg_path~stroke_color~stroke_width~stroke_style~fill_color~id~locked
+                    if fields.len() > 5 {
+                        let filled = is_filled(fields[5]);
+                        let stroke_width = fields[3].parse().unwrap_or(1.0);
+                        for (points, closed) in parse_svg_path_polylines(fields[1]) {
+                            if points.len() >= 2 {
+                                polylines.push(EeSymbolPolyline {
+                                    points,
+                                    stroke_width,
+                                    filled,
+                                    closed,
+                                });
+                            }
+                        }
+                    }
+                }
+                "C" => {
+                    // Format: C~center_x~center_y~radius~stroke_color~stroke_width~stroke_style~fill_color~id~locked
+                    if fields.len() > 7 {
+                        circles.push(EeSymbolCircle {
+                            center_x: fields[1].parse().unwrap_or(0.0),
+                            center_y: fields[2].parse().unwrap_or(0.0),
+                            radius: fields[3].parse().unwrap_or(0.0),
+                            stroke_width: fields[5].parse().unwrap_or(1.0),
+                            filled: is_filled(fields[7]),
+                        });
+                    }
+                }
+                _ => { /* Ignore unsupported shapes (text, arcs, ellipses, etc.) */ }
             }
         }
     }
@@ -94,7 +140,167 @@ pub fn import_symbol(data: &Value) -> Result<EeSymbol> {
         bbox: (bbox_x, bbox_y),
         pins,
         rectangles,
+        polylines,
+        circles,
     })
+}
+
+fn is_filled(fill_color: &str) -> bool {
+    let color = fill_color.trim();
+    !color.is_empty() && !color.eq_ignore_ascii_case("none")
+}
+
+fn parse_points(points: &str) -> Vec<(f32, f32)> {
+    let nums: Vec<f32> = points
+        .split_whitespace()
+        .filter_map(|value| value.parse::<f32>().ok())
+        .collect();
+    nums.chunks_exact(2)
+        .map(|pair| (pair[0], pair[1]))
+        .collect()
+}
+
+fn tokenize_svg_path(path: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+
+    let flush = |current: &mut String, tokens: &mut Vec<String>| {
+        if !current.is_empty() {
+            tokens.push(std::mem::take(current));
+        }
+    };
+
+    for ch in path.chars() {
+        if ch.is_ascii_alphabetic() {
+            flush(&mut current, &mut tokens);
+            tokens.push(ch.to_string());
+        } else if ch.is_whitespace() || ch == ',' {
+            flush(&mut current, &mut tokens);
+        } else {
+            current.push(ch);
+        }
+    }
+    flush(&mut current, &mut tokens);
+    tokens
+}
+
+fn next_path_number(tokens: &[String], index: &mut usize) -> Option<f32> {
+    let token = tokens.get(*index)?;
+    let value = token.parse::<f32>().ok()?;
+    *index += 1;
+    Some(value)
+}
+
+/// Parses the straight-line SVG path subset used by EasyEDA `PT` shapes
+/// (M, L, H, V, Z and their relative lowercase variants).
+/// Returns `(points, closed)` for each sub-path.
+fn parse_svg_path_polylines(path: &str) -> Vec<(Vec<(f32, f32)>, bool)> {
+    let tokens = tokenize_svg_path(path);
+    let mut result: Vec<(Vec<(f32, f32)>, bool)> = Vec::new();
+    let mut points: Vec<(f32, f32)> = Vec::new();
+    let mut current = (0.0_f32, 0.0_f32);
+    let mut subpath_start = (0.0_f32, 0.0_f32);
+    let mut command: Option<char> = None;
+    let mut index = 0usize;
+
+    let flush_open = |points: &mut Vec<(f32, f32)>, result: &mut Vec<(Vec<(f32, f32)>, bool)>| {
+        if points.len() >= 2 {
+            result.push((std::mem::take(points), false));
+        } else {
+            points.clear();
+        }
+    };
+
+    while index < tokens.len() {
+        let token = &tokens[index];
+        if token.len() == 1
+            && token
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic())
+        {
+            let cmd = token.chars().next().unwrap();
+            index += 1;
+            if cmd == 'Z' || cmd == 'z' {
+                if !points.is_empty() {
+                    if points.last().copied() != Some(subpath_start) {
+                        points.push(subpath_start);
+                    }
+                    result.push((std::mem::take(&mut points), true));
+                }
+                current = subpath_start;
+                command = None;
+                continue;
+            }
+            command = Some(cmd);
+            continue;
+        }
+
+        let Some(cmd) = command else {
+            index += 1;
+            continue;
+        };
+
+        match cmd {
+            'M' | 'm' => {
+                let (Some(x), Some(y)) = (
+                    next_path_number(&tokens, &mut index),
+                    next_path_number(&tokens, &mut index),
+                ) else {
+                    break;
+                };
+                flush_open(&mut points, &mut result);
+                let point = if cmd == 'm' {
+                    (current.0 + x, current.1 + y)
+                } else {
+                    (x, y)
+                };
+                current = point;
+                subpath_start = point;
+                points.push(point);
+                // Subsequent coordinate pairs after M/m are implicit L/l commands.
+                command = Some(if cmd == 'm' { 'l' } else { 'L' });
+            }
+            'L' | 'l' => {
+                let (Some(x), Some(y)) = (
+                    next_path_number(&tokens, &mut index),
+                    next_path_number(&tokens, &mut index),
+                ) else {
+                    break;
+                };
+                let point = if cmd == 'l' {
+                    (current.0 + x, current.1 + y)
+                } else {
+                    (x, y)
+                };
+                current = point;
+                points.push(point);
+            }
+            'H' | 'h' => {
+                let Some(x) = next_path_number(&tokens, &mut index) else {
+                    break;
+                };
+                let nx = if cmd == 'h' { current.0 + x } else { x };
+                current = (nx, current.1);
+                points.push(current);
+            }
+            'V' | 'v' => {
+                let Some(y) = next_path_number(&tokens, &mut index) else {
+                    break;
+                };
+                let ny = if cmd == 'v' { current.1 + y } else { y };
+                current = (current.0, ny);
+                points.push(current);
+            }
+            _ => {
+                // Unsupported command (curves/arcs): skip its numeric arguments.
+                index += 1;
+            }
+        }
+    }
+
+    flush_open(&mut points, &mut result);
+    result
 }
 
 // Helper structs for deserializing the nested JSON inside the SVGNODE string.

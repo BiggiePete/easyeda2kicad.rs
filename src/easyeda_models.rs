@@ -7,7 +7,8 @@ pub struct EeSymbol {
     pub bbox: (f32, f32), // Bounding box origin (x, y)
     pub pins: Vec<EeSymbolPin>,
     pub rectangles: Vec<EeSymbolRectangle>,
-    // ... other fields like pins, rectangles, etc.
+    pub polylines: Vec<EeSymbolPolyline>,
+    pub circles: Vec<EeSymbolCircle>,
 }
 
 // And update the default info struct
@@ -112,4 +113,21 @@ pub struct EeSymbolRectangle {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct EeSymbolPolyline {
+    pub points: Vec<(f32, f32)>,
+    pub stroke_width: f32,
+    pub filled: bool,
+    pub closed: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct EeSymbolCircle {
+    pub center_x: f32,
+    pub center_y: f32,
+    pub radius: f32,
+    pub stroke_width: f32,
+    pub filled: bool,
 }

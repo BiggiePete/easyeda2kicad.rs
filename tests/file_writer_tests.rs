@@ -13,6 +13,8 @@ fn test_symbol(name: &str) -> KiSymbol {
         is_extended: false,
         pins: vec![],
         rectangles: vec![],
+        polylines: vec![],
+        circles: vec![],
     }
 }
 

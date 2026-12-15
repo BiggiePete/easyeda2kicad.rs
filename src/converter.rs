@@ -114,6 +114,56 @@ pub fn convert_symbol(ee_symbol: EeSymbol) -> Result<KiSymbol> {
         });
     }
 
+    // 5. Create KiCad Polylines/Polygons and Circles from EasyEDA symbol graphics.
+    // Unlike pins, graphics are NOT snapped to the grid so small shapes keep their detail.
+    let to_ki = |ee_x: f32, ee_y: f32| -> (f32, f32) {
+        (
+            ee_to_mm(ee_x - bbox_x) - center_x,
+            ee_to_mm(-(ee_y - bbox_y)) - center_y,
+        )
+    };
+
+    let mut ki_polylines = Vec::new();
+    for ee_polyline in &ee_symbol.polylines {
+        let mut points: Vec<(f32, f32)> = ee_polyline
+            .points
+            .iter()
+            .map(|&(x, y)| to_ki(x, y))
+            .collect();
+
+        let closed = ee_polyline.closed || (ee_polyline.filled && points.len() >= 3);
+        if closed && points.len() >= 2 && points.first() != points.last() {
+            if let Some(&first) = points.first() {
+                points.push(first);
+            }
+        }
+        if points.len() < 2 {
+            continue;
+        }
+
+        let width = ee_to_mm(ee_polyline.stroke_width).abs();
+        ki_polylines.push(KiSymbolPolyline {
+            points,
+            stroke_width: if width > 0.0 { width } else { 0.254 },
+            filled: ee_polyline.filled && closed,
+        });
+    }
+
+    let mut ki_circles = Vec::new();
+    for ee_circle in &ee_symbol.circles {
+        let radius = ee_to_mm(ee_circle.radius).abs();
+        if radius <= 0.0 {
+            continue;
+        }
+        let width = ee_to_mm(ee_circle.stroke_width).abs();
+        ki_circles.push(KiSymbolCircle {
+            center: to_ki(ee_circle.center_x, ee_circle.center_y),
+            radius,
+            stroke_width: if width > 0.0 { width } else { 0.254 },
+            filled: ee_circle.filled,
+        });
+    }
+
     Ok(KiSymbol {
         name: ee_symbol.info.name,
         reference: ee_symbol.info.prefix,
@@ -122,6 +172,8 @@ pub fn convert_symbol(ee_symbol: EeSymbol) -> Result<KiSymbol> {
         lcsc_part: ee_symbol.info.lcsc_id,
         pins: ki_pins,
         rectangles: ki_rects,
+        polylines: ki_polylines,
+        circles: ki_circles,
         is_extended: ee_symbol.info.is_extended,
     })
 }

@@ -67,6 +67,8 @@ async fn test_symbol_conversion() {
             width: 5.0,
             height: 2.0,
         }],
+        polylines: vec![],
+        circles: vec![],
     };
 
     let result = convert_symbol(ee_symbol);
