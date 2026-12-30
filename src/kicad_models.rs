@@ -74,9 +74,16 @@ pub struct FpGraphic {
 }
 
 #[derive(Debug)]
+pub struct KiFootprintHole {
+    pub pos: (f32, f32),
+    pub diameter: f32,
+}
+
+#[derive(Debug)]
 pub struct KiFootprint {
     pub name: String,
     pub pads: Vec<FpPad>,
+    pub holes: Vec<KiFootprintHole>,
     pub texts: Vec<FpText>,
     pub graphics: Vec<FpGraphic>,
     pub model_3d: Option<Ki3dModel>,
@@ -306,6 +313,21 @@ impl KiFootprint {
                 model.rotate.x,
                 model.rotate.y,
                 model.rotate.z
+            )
+            .unwrap();
+        }
+
+        // Add non-plated mounting holes
+        for hole in &self.holes {
+            let diameter = format_mm(hole.diameter);
+            writeln!(
+                &mut out,
+                "  (pad \"\" np_thru_hole circle (at {} {}) (size {} {}) (layers *.Cu *.Mask) (drill {}))",
+                format_mm(hole.pos.0),
+                format_mm(hole.pos.1),
+                diameter,
+                diameter,
+                diameter
             )
             .unwrap();
         }

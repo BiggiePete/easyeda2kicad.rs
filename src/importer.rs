@@ -381,6 +381,7 @@ pub fn import_footprint(data: &Value) -> Result<EeFootprint> {
 
     let mut circles = Vec::new();
     let mut arcs = Vec::new();
+    let mut holes = Vec::new();
 
     let shapes = data_str["shape"]
         .as_array()
@@ -486,6 +487,19 @@ pub fn import_footprint(data: &Value) -> Result<EeFootprint> {
                     });
                 }
             }
+            "HOLE" => {
+                // Format: HOLE~center_x~center_y~radius~id~is_locked
+                if fields.len() > 3 {
+                    let radius = fields[3].parse().unwrap_or(0.0);
+                    if radius > 0.0 {
+                        holes.push(EeFootprintHole {
+                            center_x: fields[1].parse().unwrap_or(0.0),
+                            center_y: fields[2].parse().unwrap_or(0.0),
+                            radius,
+                        });
+                    }
+                }
+            }
             _ => { /* Silently ignore unsupported shapes */ }
         }
     }
@@ -498,5 +512,6 @@ pub fn import_footprint(data: &Value) -> Result<EeFootprint> {
         texts,
         circles, // Add to struct
         arcs,    // Add to struct
+        holes,
     })
 }

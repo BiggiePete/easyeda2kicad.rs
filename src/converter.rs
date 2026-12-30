@@ -245,6 +245,7 @@ pub fn convert_footprint(
     ki_model: Option<Ki3dModel>,
 ) -> Result<KiFootprint> {
     let mut ki_pads = Vec::new();
+    let mut ki_holes = Vec::new();
     let mut ki_graphics = Vec::new();
     let (bbox_x, bbox_y) = ee_footprint.bbox;
 
@@ -318,6 +319,23 @@ pub fn convert_footprint(
             rotation: -ee_pad.rotation,
             drill,
             drill_oval,
+        });
+    }
+
+    // --- HOLES (Non-plated mounting holes) ---
+    for hole in &ee_footprint.holes {
+        let diameter = ee_to_mm(hole.radius * 2.0);
+        if diameter <= 0.0 {
+            continue;
+        }
+        let cx = ee_to_mm(hole.center_x - bbox_x) - center_x;
+        let cy = ee_to_mm(hole.center_y - bbox_y) - center_y;
+        if cx.abs() > 150.0 || cy.abs() > 150.0 {
+            continue;
+        }
+        ki_holes.push(KiFootprintHole {
+            pos: (cx, cy),
+            diameter,
         });
     }
 
@@ -498,6 +516,7 @@ pub fn convert_footprint(
     Ok(KiFootprint {
         name: ee_footprint.info.name,
         pads: ki_pads,
+        holes: ki_holes,
         texts: ki_texts,
         graphics: ki_graphics,
         model_3d: ki_model,
